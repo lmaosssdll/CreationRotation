@@ -21,6 +21,7 @@ protected:
     void sendMessage();
     void renderMessage(Message const& message);
     void updateMessages(float dt);
+    static void showMessageNotification(Message const& message);
 
     void keyDown(cocos2d::enumKeyCodes, double) override;
 public:

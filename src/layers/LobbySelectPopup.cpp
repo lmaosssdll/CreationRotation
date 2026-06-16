@@ -38,6 +38,16 @@ protected:
         });
         authorLabel->setScale(0.5f);
 
+        auto settingsLabel = CCLabelBMFont::create(
+            fmt::format("{} turns • {} min/turn", lobby.settings.turns, lobby.settings.minutesPerTurn).c_str(),
+            "chatFont.fnt"
+        );
+        settingsLabel->setPosition({ 10.f, 7.f });
+        settingsLabel->setAnchorPoint({
+            0.f, 0.5f
+        });
+        settingsLabel->setScale(0.45f);
+
         auto joinSpr = ButtonSprite::create(
             "Join",
             "bigFont.fnt",
@@ -64,6 +74,7 @@ protected:
         
         this->addChild(nameLabel);
         this->addChild(authorLabel);
+        this->addChild(settingsLabel);
         this->addChild(joinMenu);
 
         this->setContentSize({ width, CELL_HEIGHT });
@@ -71,7 +82,7 @@ protected:
         return true;
     }
 public:
-    static constexpr float CELL_HEIGHT = 40.f;
+    static constexpr float CELL_HEIGHT = 48.f;
 
     static LobbyItem* create(float width, LobbyInfo lobby, std::function<void()> callback) {
         auto ret = new LobbyItem;

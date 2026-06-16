@@ -18,6 +18,7 @@ void ChatPanel::initialize() {
         auto& nm = NetworkManager::get();
         nm.on<MessageSentPacket>([](MessageSentPacket packet) {
             messages.push_back(packet.message);
+            showMessageNotification(packet.message);
             messagesQueue.push_back(std::move(packet.message));
         });
 
@@ -125,6 +126,22 @@ void ChatPanel::updateMessages(float dt) {
         renderMessage(message);
     }
     messagesQueue.clear();
+}
+
+void ChatPanel::showMessageNotification(Message const& message) {
+    auto gm = GameManager::get();
+    if (message.author.userID == gm->m_playerUserID.value()) return;
+
+    auto text = message.message;
+    if (text.size() > 48) {
+        text = text.substr(0, 45) + "...";
+    }
+
+    Notification::create(
+        fmt::format("{}: {}", message.author.name.empty() ? "Unknown" : message.author.name, text),
+        NotificationIcon::Info,
+        3.f
+    )->show();
 }
 
 void ChatPanel::clearMessages() {

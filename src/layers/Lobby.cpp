@@ -8,7 +8,8 @@
 #include "LobbySettings.hpp"
 #include "ChatPanel.hpp"
 
-#include <cvolton.level-id-api/include/EditorIDs.hpp>
+#include <algorithm>
+#include <unordered_map>
 
 PlayerCell* PlayerCell::create(Account account, float width, bool canKick) {
     auto ret = new PlayerCell;
@@ -26,6 +27,8 @@ PlayerCell* PlayerCell::create(Account account, float width, bool canKick) {
 
 bool PlayerCell::init(Account account, float width, bool canKick) {
     m_account = account;
+
+    if (!CCLayer::init()) return false;
 
     this->setContentSize({
         width,
@@ -51,15 +54,24 @@ bool PlayerCell::init(Account account, float width, bool canKick) {
 
     this->addChild(player);
 
-    auto nameLabel = CCLabelBMFont::create(account.name.c_str(), "bigFont.fnt");
+    auto nameLabel = CCLabelBMFont::create(account.name.empty() ? "Unknown" : account.name.c_str(), "bigFont.fnt");
     nameLabel->limitLabelWidth(225.f, 0.8f, 0.1f);
-    nameLabel->setPosition({
-        45.f, CELL_HEIGHT / 2.f
-    });
     nameLabel->setAnchorPoint({ 0.f, 0.5f });
     nameLabel->ignoreAnchorPointForPosition(false);
 
-    this->addChild(nameLabel);
+    auto nameBtn = CCMenuItemSpriteExtra::create(
+        nameLabel,
+        this,
+        menu_selector(PlayerCell::onOpenProfile)
+    );
+    nameBtn->setAnchorPoint({ 0.f, 0.5f });
+    nameBtn->setPosition({ 45.f, CELL_HEIGHT / 2.f });
+    auto profileMenu = CCMenu::create();
+    profileMenu->setPosition({ 0.f, 0.f });
+    profileMenu->setAnchorPoint({ 0.f, 0.f });
+    profileMenu->addChild(nameBtn);
+
+    this->addChild(profileMenu);
 
     if (canKick && account.userID != GameManager::get()->m_playerUserID.value()) {
         auto kickSpr = CCSprite::createWithSpriteFrameName("accountBtn_removeFriend_001.png");
@@ -91,6 +103,15 @@ void PlayerCell::onKickUser(CCObject* sender) {
             nm.send(KickUserPacket::create(m_account.userID));
         }
     );
+}
+
+void PlayerCell::onOpenProfile(CCObject*) {
+    if (m_account.accountID <= 0) {
+        Notification::create("This player has no valid account ID", NotificationIcon::Warning, 2.f)->show();
+        return;
+    }
+
+    ProfilePage::create(m_account.accountID, false)->show();
 }
 
 LobbyLayer* LobbyLayer::create(std::string code) {
@@ -273,6 +294,10 @@ LobbyLayer::~LobbyLayer() {
 }
 
 void LobbyLayer::refresh(LobbyInfo info, bool isFirstRefresh) {
+    if (!mainLayer) return;
+
+    showLobbyDiffNotifications(info);
+
     isOwner = GameManager::get()->m_playerUserID == info.settings.owner.userID;
 
     // loadingCircle = LoadingCircle::create();
@@ -283,12 +308,11 @@ void LobbyLayer::refresh(LobbyInfo info, bool isFirstRefresh) {
     auto size = CCDirector::sharedDirector()->getWinSize();
     auto listWidth = size.width / 1.5f;
 
-    if (!mainLayer) return;
     // mainLayer->retain();
 
-    if (isFirstRefresh) {
+    if (isFirstRefresh || !titleLabel) {
         titleLabel = CCLabelBMFont::create(
-            info.settings.name.c_str(),
+            info.settings.name.empty() ? "Unnamed Lobby" : info.settings.name.c_str(),
             "bigFont.fnt"
         );
         titleLabel->limitLabelWidth(275.f, 1.f, 0.1f);
@@ -313,28 +337,49 @@ void LobbyLayer::refresh(LobbyInfo info, bool isFirstRefresh) {
         mainLayer->addChild(menu);
     }
 
+    if (!lobbySettingsLabel) {
+        lobbySettingsLabel = CCLabelBMFont::create("", "goldFont.fnt");
+        lobbySettingsLabel->setScale(0.45f);
+        lobbySettingsLabel->setAnchorPoint({ 0.5f, 0.5f });
+        lobbySettingsLabel->setPosition({ size.width / 2, size.height - 47.f });
+        mainLayer->addChild(lobbySettingsLabel);
+    }
+
     if (titleLabel) titleLabel->setString(
         fmt::format("{} ({})",
-            info.settings.name,
+            info.settings.name.empty() ? "Unnamed Lobby" : info.settings.name,
             Mod::get()->getSettingValue<bool>("hide-code") ? "......" : info.code
         ).c_str()
     );
 
-    if (!playerList && !isFirstRefresh) return;
-    if (playerList) playerList->removeFromParent();
+    if (lobbySettingsLabel) {
+        lobbySettingsLabel->setString(
+            fmt::format(
+                "{} turns • {} min/turn",
+                info.settings.turns,
+                info.settings.minutesPerTurn
+            ).c_str()
+        );
+    }
+
+    if (playerList) {
+        playerList->removeFromParentAndCleanup(true);
+        playerList = nullptr;
+    }
 
     using namespace geode::utils; 
     playerListItems = CCArray::create();
     for (auto acc : info.accounts) {
-        playerListItems->addObject(
-            PlayerCell::create(
+        if (auto cell = PlayerCell::create(
                 acc,
                 listWidth,
                 isOwner
-            )
-        );
+            )) {
+            playerListItems->addObject(cell);
+        }
     }
     playerList = ListView::create(playerListItems, PlayerCell::CELL_HEIGHT, listWidth);
+    if (!playerList) return;
     playerList->setPosition({ size.width / 2, size.height / 2 - 10.f });
     playerList->setAnchorPoint({ 0.5f, 0.5f });
     playerList->ignoreAnchorPointForPosition(false);
@@ -343,23 +388,60 @@ void LobbyLayer::refresh(LobbyInfo info, bool isFirstRefresh) {
 
     mainLayer->addChild(playerList);
 
-    if (!mainLayer->getChildByIDRecursive("list-bg")) {
-        auto listBG = CCLayerColor::create({ 0, 0, 0, 85 });
+    auto listBG = typeinfo_cast<CCLayerColor*>(mainLayer->getChildByIDRecursive("list-bg"));
+    if (!listBG) {
+        listBG = CCLayerColor::create({ 0, 0, 0, 85 });
         listBG->ignoreAnchorPointForPosition(false);
         listBG->setAnchorPoint({ 0.5f, 0.5f });
-        listBG->setPosition(
-            playerList->getPosition()
-        );
         listBG->setZOrder(-1);
         listBG->setID("list-bg");
-        listBG->setContentSize(playerList->getContentSize());
         mainLayer->addChild(listBG);
     }
+    listBG->setPosition(playerList->getPosition());
+    listBG->setContentSize(playerList->getContentSize());
 
-    settingsBtn->setVisible(isOwner);
-    startBtn->setVisible(isOwner);
+    if (settingsBtn) settingsBtn->setVisible(isOwner);
+    if (startBtn) startBtn->setVisible(isOwner);
 
     // loadingCircle->fadeAndRemove();
+}
+
+void LobbyLayer::showLobbyDiffNotifications(LobbyInfo const& info) {
+    std::vector<int> currentUserIDs;
+    std::unordered_map<int, std::string> currentNamesByUserID;
+
+    for (auto const& account : info.accounts) {
+        if (account.userID <= 0) continue;
+
+        currentUserIDs.push_back(account.userID);
+        currentNamesByUserID[account.userID] = account.name.empty() ? "Unknown" : account.name;
+    }
+
+    if (hasSeenLobbySnapshot) {
+        for (auto userID : currentUserIDs) {
+            if (std::find(knownLobbyUserIDs.begin(), knownLobbyUserIDs.end(), userID) == knownLobbyUserIDs.end()) {
+                Notification::create(
+                    fmt::format("{} joined the lobby", currentNamesByUserID[userID]),
+                    NotificationIcon::Success,
+                    2.f
+                )->show();
+            }
+        }
+
+        for (auto userID : knownLobbyUserIDs) {
+            if (std::find(currentUserIDs.begin(), currentUserIDs.end(), userID) == currentUserIDs.end()) {
+                Notification::create(
+                    fmt::format("{} left the lobby", knownLobbyNames.contains(userID) ? knownLobbyNames[userID] : "A player"),
+                    NotificationIcon::Info,
+                    2.f
+                )->show();
+            }
+        }
+    }
+
+    knownLobbyUserIDs = std::move(currentUserIDs);
+    knownLobbyNames = std::move(currentNamesByUserID);
+    hasSeenLobbySnapshot = true;
 }
 
 void LobbyLayer::onStart(CCObject* sender) {

@@ -1,5 +1,7 @@
 #include <Geode/Geode.hpp>
+#include <Geode/binding/ProfilePage.hpp>
 #include <types/lobby.hpp>
+#include <unordered_map>
 
 #include <defs.hpp>
 
@@ -11,6 +13,7 @@ protected:
 
     bool init(Account account, float width, bool canKick);
     void onKickUser(CCObject*);
+    void onOpenProfile(CCObject*);
 public:
     static constexpr int CELL_HEIGHT = 50.f;
     static PlayerCell* create(Account account, float width, bool canKick);
@@ -23,23 +26,29 @@ protected:
 
     std::string lobbyNspace;
 
-    CCMenuItemSpriteExtra* closeBtn;
-    CCSprite* background;
+    CCMenuItemSpriteExtra* closeBtn = nullptr;
+    CCSprite* background = nullptr;
 
-    CCArray* playerListItems;
-    CustomListView* playerList;
+    CCArray* playerListItems = nullptr;
+    CustomListView* playerList = nullptr;
 
-    CCLabelBMFont* titleLabel;
+    CCLabelBMFont* titleLabel = nullptr;
+    CCLabelBMFont* lobbySettingsLabel = nullptr;
 
-    CCMenuItemSpriteExtra* settingsBtn;
-    CCMenuItemSpriteExtra* startBtn;
+    CCMenuItemSpriteExtra* settingsBtn = nullptr;
+    CCMenuItemSpriteExtra* startBtn = nullptr;
 
-    LoadingCircle* loadingCircle;
-    CCNode* mainLayer;
+    LoadingCircle* loadingCircle = nullptr;
+    CCNode* mainLayer = nullptr;
+
+    std::vector<int> knownLobbyUserIDs = {};
+    std::unordered_map<int, std::string> knownLobbyNames = {};
+    bool hasSeenLobbySnapshot = false;
 
     bool init(std::string code);
     void keyBackClicked();
     void createBorders();
+    void showLobbyDiffNotifications(LobbyInfo const& info);
 
     void refresh(LobbyInfo info, bool isFirstRefresh = false);
 
@@ -54,4 +63,6 @@ protected:
 public:
     static LobbyLayer* create(std::string code);
 };
+
+
 
